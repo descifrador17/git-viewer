@@ -29,7 +29,8 @@ struct RepoDetailView: View {
     @ViewBuilder private var content: some View {
         switch model.tab {
         case .changes: ChangesView(model: model)
-        case .history, .branches, .stashes: ContentUnavailableView(model.tab.rawValue, systemImage: "hammer")
+        case .history: HistoryView(model: model)
+        case .branches, .stashes: ContentUnavailableView(model.tab.rawValue, systemImage: "hammer")
         }
     }
 
