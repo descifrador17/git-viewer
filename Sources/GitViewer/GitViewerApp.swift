@@ -4,10 +4,11 @@ import SwiftUI
 @main
 struct GitViewerApp: App {
     @State private var model = AppModel()
+    @State private var terminals = TerminalStore()
 
     var body: some Scene {
         Window("GitViewer", id: "main") {
-            ContentView().environment(model)
+            ContentView().environment(model).environment(terminals)
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -18,6 +19,16 @@ struct GitViewerApp: App {
                 Button("Refresh") { Task { await model.refreshAll() } }.keyboardShortcut("r")
                 Divider()
                 TabCommands()
+                Divider()
+                Button(terminals.isOpen ? "Hide Terminal" : "Show Terminal") {
+                    terminals.toggle(target: model.terminalTarget)
+                }
+                .keyboardShortcut("`", modifiers: .control)
+                Button("New Terminal") {
+                    let t = model.terminalTarget()
+                    terminals.open(at: t.path, label: t.label)
+                }
+                .keyboardShortcut("`", modifiers: [.control, .shift])
             }
         }
     }
@@ -25,12 +36,20 @@ struct GitViewerApp: App {
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(TerminalStore.self) private var terminals
 
     var body: some View {
         NavigationSplitView {
             SidebarView().navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 460)
         } detail: {
-            DetailView()
+            // Main content, then the terminal panel (when open), then the bottom bar — in every detail state.
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    DetailView().frame(maxHeight: .infinity)
+                    if terminals.isOpen { TerminalPanel(maxHeight: geo.size.height * 0.7) }
+                    BottomBar()
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refreshAll() }

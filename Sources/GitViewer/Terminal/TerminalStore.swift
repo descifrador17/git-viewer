@@ -20,7 +20,7 @@ final class TerminalSession: Identifiable {
         self.id = id
         self.label = label
         view = LocalProcessTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 260))
-        view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.font = Self.font
         view.nativeBackgroundColor = .textBackgroundColor
         view.nativeForegroundColor = .textColor
         exitWatcher = ExitWatcher { onExit(id) }
@@ -35,6 +35,14 @@ final class TerminalSession: Identifiable {
         view.startProcess(executable: shell.path, args: [], environment: env.map { "\($0.key)=\($0.value)" },
                           execName: shell.argv0, currentDirectory: directory)
     }
+
+    /// A Nerd Font if one is installed (prompt themes like powerlevel10k draw icons with it), else SF Mono.
+    private static let font: NSFont = {
+        let nerd = NSFontManager.shared.availableFontFamilies.sorted()
+            .first { $0.hasSuffix(" NF") || $0.contains("Nerd Font") }
+        return nerd.flatMap { NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: 12) }
+            ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
+    }()
 
     /// The shell leads its own process group; any other foreground group means a command is running.
     func refreshBusy() {
