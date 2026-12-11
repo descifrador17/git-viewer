@@ -49,6 +49,8 @@ struct RepoDetailView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                // Without an explicit label the toolbar names every segment after the first ("History").
+                .accessibilityLabel(count(tab) > 0 ? "\(tab.rawValue), \(count(tab))" : tab.rawValue)
                 .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
             }
         }
