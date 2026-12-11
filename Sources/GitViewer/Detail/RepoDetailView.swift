@@ -45,15 +45,14 @@ struct RepoDetailView: View {
                     }
                     .padding(.horizontal, 10)
                     .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(model.tab == tab ? Color.primary.opacity(0.14) : .clear))
-                    .contentShape(Rectangle())
+                    .background(Capsule().fill(model.tab == tab ? Color.primary.opacity(0.14) : .clear))
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
             }
         }
-        .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+        .padding(.horizontal, 2)   // the toolbar draws the capsule around it; a second background clashed
         .fixedSize()   // the toolbar would otherwise squeeze labels to "Chan…"
     }
 

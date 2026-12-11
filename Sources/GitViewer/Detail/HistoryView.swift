@@ -17,28 +17,27 @@ struct HistoryView: View {
                 }
             }
             .frame(minHeight: 200, idealHeight: 400)
-            if model.selectedCommit == Commit.worktreeID {
-                HSplitView {   // the uncommitted row: the working copy, as in Changes
+            HSplitView {
+                if model.selectedCommit == Commit.worktreeID {   // the uncommitted row: the working copy, as in Changes
                     WorkingChangesList(model: model).frame(minWidth: 340, idealWidth: 420, maxWidth: 640)
                     WorkingChangeDetail(model: model).frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .frame(minHeight: 280, idealHeight: 320)
-            } else {
-            HSplitView {
-                CommitInfo(model: model).frame(minWidth: 340, idealWidth: 420, maxWidth: 640)
-                VStack(spacing: 0) {
-                    if let f = model.commitFiles.first(where: { $0.id == model.selectedCommitFile }) {
-                        DiffHeader(title: f.origPath.map { "\($0) → \(f.path)" } ?? f.path,
-                                   detail: model.diffs[.history]?.lineCounts ?? "")
-                        Divider()
+                } else {
+                    CommitInfo(model: model).frame(minWidth: 340, idealWidth: 420, maxWidth: 640)
+                    VStack(spacing: 0) {
+                        if let f = model.commitFiles.first(where: { $0.id == model.selectedCommitFile }) {
+                            DiffHeader(title: f.origPath.map { "\($0) → \(f.path)" } ?? f.path,
+                                       detail: model.diffs[.history]?.lineCounts ?? "")
+                            Divider()
+                        }
+                        DiffView(diff: model.diffs[.history]) { Task { await model.showDiffAnyway(in: .history) } }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                    DiffView(diff: model.diffs[.history]) { Task { await model.showDiffAnyway(in: .history) } }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 320)
                 }
-                .frame(minWidth: 320)
             }
-            .frame(minHeight: 280, idealHeight: 320)
-            }
+            // A split view nested in another asks for ~1280 pt unless given an ideal width, which pushed
+            // History (filter field, Date column, diff) past the window's right edge.
+            .frame(minWidth: 660, idealWidth: 700, maxWidth: .infinity, minHeight: 280, idealHeight: 320)
         }
         .task { if !model.historyLoaded { await model.resetHistory() } }
         .onChange(of: model.selectedCommit) {
