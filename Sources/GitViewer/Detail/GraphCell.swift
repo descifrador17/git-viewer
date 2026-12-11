@@ -4,7 +4,7 @@ import SwiftUI
 /// One row of the commit graph. Edges run to the row's top and bottom edges so rows join up.
 struct GraphCell: View {
     let row: GraphRow
-    let isMerge: Bool
+    let hollow: Bool   // merges and the uncommitted row
 
     static let laneWidth: CGFloat = 12
     static let palette: [Color] = [.blue, .green, .orange, .purple, .pink, .teal, .yellow, .red]
@@ -30,7 +30,7 @@ struct GraphCell: View {
             }
             let r: CGFloat = 4
             let dot = Path(ellipseIn: CGRect(x: Self.x(row.column) - r, y: mid - r, width: r * 2, height: r * 2))
-            ctx.fill(dot, with: .color(isMerge ? Color(nsColor: .windowBackgroundColor) : Self.color(row.color)))
+            ctx.fill(dot, with: .color(hollow ? Color(nsColor: .windowBackgroundColor) : Self.color(row.color)))
             ctx.stroke(dot, with: .color(Self.color(row.color)), lineWidth: 2)
         }
     }

@@ -19,13 +19,7 @@ struct RepoDetailView: View {
             .navigationTitle(app.displayName(model.path))
             .navigationSubtitle(subtitle)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Picker("Section", selection: $model.tab) {
-                        ForEach(RepoTab.allCases) { Text(label($0)).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
+                ToolbarItem(placement: .principal) { tabSwitcher }
             }
     }
 
@@ -40,13 +34,35 @@ struct RepoDetailView: View {
 
     private var summary: RepoSummary? { app.summaries[model.path] }
 
-    private func label(_ tab: RepoTab) -> String {
-        let n = switch tab {
+    /// A segmented control drawn by hand: AppKit's can only show text, and the counts are round badges.
+    private var tabSwitcher: some View {
+        HStack(spacing: 2) {
+            ForEach(RepoTab.allCases) { tab in
+                Button { model.tab = tab } label: {
+                    HStack(spacing: 5) {
+                        Text(tab.rawValue)
+                        CountBadge(count: count(tab))
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(model.tab == tab ? Color.primary.opacity(0.14) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(model.tab == tab ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+        .fixedSize()   // the toolbar would otherwise squeeze labels to "Chan…"
+    }
+
+    private func count(_ tab: RepoTab) -> Int {
+        switch tab {
         case .changes: summary?.status.changedPathCount ?? 0
         case .stashes: summary?.status.stashCount ?? 0
         default: 0
         }
-        return n > 0 ? "\(tab.rawValue) \(n)" : tab.rawValue
     }
 
     private var subtitle: String {

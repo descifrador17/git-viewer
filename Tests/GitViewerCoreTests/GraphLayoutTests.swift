@@ -7,6 +7,19 @@ import Testing
         Commit(id: id, parents: p, authorName: "", authorEmail: "", date: .now, refs: [], subject: id)
     }
 
+    /// The "Uncommitted changes" row: a virtual commit whose parent is HEAD, laid out first. HEAD (B) isn't the
+    /// newest commit here, so the row's line must run down its own lane and join B's.
+    @Test func worktreeRowJoinsHeadLane() {
+        let w = Commit.worktree(parent: "B")
+        #expect(w.id == Commit.worktreeID && w.parents == ["B"])
+        #expect(Commit.worktree(parent: nil).parents.isEmpty)   // empty repo: a lone node
+        var g = GraphLayout()
+        let r = g.append([w, c("A", "B"), c("B")])
+        #expect(r.map(\.column) == [0, 1, 0])
+        #expect(r[2].edges.contains { $0.half == .top && $0.from == 1 && $0.to == 0 })   // A's lane converges on B
+        #expect(r[1].edges.contains { $0.half == .top && $0.from == 0 && $0.to == 0 })   // W's line passes A
+    }
+
     @Test func linear() {
         var g = GraphLayout()
         let r = g.append([c("A", "B"), c("B", "C"), c("C")])

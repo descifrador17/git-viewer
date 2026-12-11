@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 enum RepoTab: String, CaseIterable, Identifiable {
-    case changes = "Changes", history = "History", branches = "Branches", stashes = "Stashes"
+    case history = "History", changes = "Changes", branches = "Branches", stashes = "Stashes"
     var id: Self { self }
 }
 
@@ -16,7 +16,7 @@ extension FocusedValues {
 final class RepoModel {
     let path: String
     let reader: RepoReader
-    var tab: RepoTab = .changes
+    var tab: RepoTab = .history
 
     // Changes
     private(set) var status: RepoStatus?
@@ -30,6 +30,7 @@ final class RepoModel {
     private(set) var jumpedRef: String?      // its name, for the "Showing history of …" note
     private(set) var commits: [Commit] = []
     private(set) var graph: [GraphRow] = []
+    private(set) var worktreeRow: GraphRow?   // "Uncommitted changes" on top of the graph, when there are any
     private(set) var historyLoaded = false
     var historyFilter = ""
     var selectedCommit: Commit.ID?
@@ -65,11 +66,8 @@ final class RepoModel {
             if let sel = selectedChange, !s.changes.contains(where: { $0.id == sel }) { selectedChange = nil }
         }
         await loadSelectedChange()
-        if gitChanged && historyLoaded {
-            let keep = selectedCommit
-            await resetHistory()
-            if let keep, commits.contains(where: { $0.id == keep }) { selectedCommit = keep } else { selectedCommit = nil }
-        }
+        // Commits moved, or the uncommitted row must appear or go: rebuild the graph (it sits in the layout).
+        if historyLoaded && (gitChanged || wantsWorktreeRow != (worktreeRow != nil)) { await resetHistory() }
         if gitChanged && refsLoaded { await loadRefs() }
         if gitChanged && stashesLoaded { await loadStashes() }
     }
@@ -127,6 +125,13 @@ final class RepoModel {
         await resetHistory()
     }
 
+    /// Uncommitted changes go on top of the full history only: a jump to another ref may not contain HEAD.
+    private var wantsWorktreeRow: Bool { refScope == nil && status?.changes.isEmpty == false }
+
+    func isListed(_ id: Commit.ID) -> Bool {
+        id == Commit.worktreeID ? worktreeRow != nil : commits.contains { $0.id == id }
+    }
+
     /// Loads the first page and swaps it in at once (never empties the table in between).
     func resetHistory() async {
         historyGen += 1
@@ -135,15 +140,17 @@ final class RepoModel {
         let page = (try? await reader.history(scope: scope, skip: 0)) ?? []
         guard gen == historyGen else { return }   // a newer reset owns the state now
         var fresh = GraphLayout()
-        let rows = fresh.append(page)
+        let wt = wantsWorktreeRow ? [Commit.worktree(parent: status?.branch.oid)] : []
+        let rows = fresh.append(wt + page)   // laid out first, so its line runs down to HEAD
         layout = fresh
         commits = page
-        graph = rows
+        worktreeRow = wt.isEmpty ? nil : rows[0]
+        graph = Array(rows.dropFirst(wt.count))
         historyDone = page.count < 500
         loadingMore = false
         historyLoaded = true
         // A selection that's no longer listed would leave its details and diff on screen.
-        if let sel = selectedCommit, !commits.contains(where: { $0.id == sel }) { selectedCommit = nil }
+        if let sel = selectedCommit, !isListed(sel) { selectedCommit = nil }
     }
 
     func loadMoreHistory() async {
@@ -161,7 +168,8 @@ final class RepoModel {
     /// Rows to show (commit + its graph row), after the filter.
     var historyRows: [HistoryRow] {
         let q = historyFilter.trimmingCharacters(in: .whitespaces)
-        return zip(commits, graph).compactMap { c, g in
+        let top = worktreeRow.flatMap { q.isEmpty ? [HistoryRow(commit: .worktree(parent: nil), graph: $0)] : nil } ?? []
+        return top + zip(commits, graph).compactMap { c, g in
             guard q.isEmpty || c.subject.localizedCaseInsensitiveContains(q) || c.authorName.localizedCaseInsensitiveContains(q)
                 || c.authorEmail.localizedCaseInsensitiveContains(q) || c.id.hasPrefix(q.lowercased()) else { return nil }
             return HistoryRow(commit: c, graph: g)
@@ -263,4 +271,5 @@ struct HistoryRow: Identifiable {
     let commit: Commit
     let graph: GraphRow
     var id: String { commit.id }
+    var isWorktree: Bool { commit.id == Commit.worktreeID }
 }

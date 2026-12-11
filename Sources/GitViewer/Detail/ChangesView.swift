@@ -4,40 +4,53 @@ import SwiftUI
 struct ChangesView: View {
     @Bindable var model: RepoModel
 
-    private static let sections: [(ChangeArea, String)] = [
-        (.conflicted, "Conflicted"), (.staged, "Staged"), (.unstaged, "Unstaged"), (.untracked, "Untracked"),
-    ]
-
     var body: some View {
         if let status = model.status, status.changes.isEmpty {
             ContentUnavailableView("No Local Changes", systemImage: "checkmark.circle",
                                    description: Text("The working tree matches the last commit."))
         } else {
             HSplitView {
-                List(selection: $model.selectedChange) {
-                    ForEach(Self.sections, id: \.0) { area, title in
-                        let items = model.status?.changes(in: area) ?? []
-                        if !items.isEmpty {
-                            Section {
-                                ForEach(items) { FileRow(change: $0).tag($0.id) }
-                            } header: {
-                                HStack {
-                                    Text(title)
-                                    Spacer()
-                                    Text("\(items.count)").monospacedDigit()
-                                }
-                            }
+                WorkingChangesList(model: model).frame(minWidth: 240, idealWidth: 340, maxWidth: 520)
+                WorkingChangeDetail(model: model).frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+}
+
+/// The working copy's files by area. Shared by Changes and History's "Uncommitted changes" row.
+struct WorkingChangesList: View {
+    @Bindable var model: RepoModel
+
+    private static let sections: [(ChangeArea, String)] = [
+        (.conflicted, "Conflicted"), (.staged, "Staged"), (.unstaged, "Unstaged"), (.untracked, "Untracked"),
+    ]
+
+    var body: some View {
+        List(selection: $model.selectedChange) {
+            ForEach(Self.sections, id: \.0) { area, title in
+                let items = model.status?.changes(in: area) ?? []
+                if !items.isEmpty {
+                    Section {
+                        ForEach(items) { FileRow(change: $0).tag($0.id) }
+                    } header: {
+                        HStack {
+                            Text(title)
+                            Spacer()
+                            Text("\(items.count)").monospacedDigit()
                         }
                     }
                 }
-                .frame(minWidth: 240, idealWidth: 340, maxWidth: 520)
-                detail.frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
             }
-            .onChange(of: model.selectedChange) { Task { await model.loadSelectedChange() } }
         }
+        .onChange(of: model.selectedChange) { Task { await model.loadSelectedChange() } }
     }
+}
 
-    @ViewBuilder private var detail: some View {
+/// The selected working-copy file's diff (or an untracked folder's listing).
+struct WorkingChangeDetail: View {
+    @Bindable var model: RepoModel
+
+    var body: some View {
         VStack(spacing: 0) {
             if let c = model.selectedFileChange {
                 DiffHeader(title: c.origPath.map { "\($0) → \(c.path)" } ?? c.path,

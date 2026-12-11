@@ -15,6 +15,16 @@ public struct Commit: Identifiable, Hashable, Sendable {
     public let date: Date
     public let refs: [RefLabel]
     public let subject: String
+
+    /// The id of the virtual "Uncommitted changes" commit shown on top of History.
+    public static let worktreeID = "WORKTREE"
+
+    /// The working tree as a virtual commit whose parent is HEAD (none in an empty repo), so the graph draws its
+    /// line down to HEAD wherever HEAD sits.
+    public static func worktree(parent head: String?) -> Commit {
+        Commit(id: worktreeID, parents: head.map { [$0] } ?? [], authorName: "", authorEmail: "", date: .now,
+               refs: [], subject: "Uncommitted changes")
+    }
 }
 
 public enum LogParser {

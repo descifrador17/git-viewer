@@ -17,6 +17,13 @@ struct HistoryView: View {
                 }
             }
             .frame(minHeight: 200, idealHeight: 400)
+            if model.selectedCommit == Commit.worktreeID {
+                HSplitView {   // the uncommitted row: the working copy, as in Changes
+                    WorkingChangesList(model: model).frame(minWidth: 340, idealWidth: 420, maxWidth: 640)
+                    WorkingChangeDetail(model: model).frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(minHeight: 280, idealHeight: 320)
+            } else {
             HSplitView {
                 CommitInfo(model: model).frame(minWidth: 340, idealWidth: 420, maxWidth: 640)
                 VStack(spacing: 0) {
@@ -31,9 +38,19 @@ struct HistoryView: View {
                 .frame(minWidth: 320)
             }
             .frame(minHeight: 280, idealHeight: 320)
+            }
         }
         .task { if !model.historyLoaded { await model.resetHistory() } }
-        .onChange(of: model.selectedCommit) { Task { await model.loadSelectedCommit() } }
+        .onChange(of: model.selectedCommit) {
+            // Like a commit, the uncommitted row opens on its first file (in list order).
+            if model.selectedCommit == Commit.worktreeID, model.selectedFileChange == nil {
+                let areas: [ChangeArea] = [.conflicted, .staged, .unstaged, .untracked]
+                model.selectedChange = areas.lazy.compactMap { model.status?.changes(in: $0).first?.id }.first
+                // The list appears in this same update, so its onChange won't see this as a change.
+                Task { await model.loadSelectedChange() }
+            }
+            Task { await model.loadSelectedCommit() }
+        }
         .onChange(of: model.selectedCommitFile) { Task { await model.loadSelectedCommitFile() } }
         .onChange(of: model.currentBranchOnly) { Task { await model.scopeChanged() } }
         .onChange(of: model.showRemoteBranches) { Task { await model.scopeChanged() } }
@@ -71,7 +88,7 @@ private struct CommitTable: View {
 
         Table(rows, selection: $model.selectedCommit) {
             TableColumn("Graph") { r in
-                GraphCell(row: r.graph, isMerge: r.commit.parents.count > 1)
+                GraphCell(row: r.graph, hollow: r.isWorktree || r.commit.parents.count > 1)
                     .padding(.vertical, -6)   // reach the row edges so lines join between rows
                     .onAppear { if lastIDs.contains(r.id) { Task { await model.loadMoreHistory() } } }
             }
@@ -79,28 +96,29 @@ private struct CommitTable: View {
             TableColumn("Description") { r in
                 HStack(spacing: 4) {
                     ForEach(r.commit.refs, id: \.self) { RefChip(ref: $0) }
-                    Text(r.commit.subject).lineLimit(1)
+                    Text(r.commit.subject).lineLimit(1).fontWeight(r.isWorktree ? .semibold : nil)
+                    if r.isWorktree { CountBadge(count: model.status?.changedPathCount ?? 0) }
                 }
             }
             .width(min: 200, ideal: 520)
             TableColumn("Commit") { r in
-                Text(r.commit.id.prefix(7)).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary)
+                Text(r.isWorktree ? "" : r.commit.id.prefix(7)).font(.system(.body, design: .monospaced)).foregroundStyle(.secondary)
             }
             .width(min: 60, ideal: 72, max: 90)
             TableColumn("Author") { r in
-                HStack(spacing: 6) {
+                if !r.isWorktree { HStack(spacing: 6) {
                     Avatar(name: r.commit.authorName, email: r.commit.authorEmail)
                     Text(r.commit.authorName).lineLimit(1)
-                }
+                } }
             }
             .width(min: 90, ideal: 170)
             TableColumn("Date") { r in
-                Text(historyDate(r.commit.date)).foregroundStyle(.secondary).lineLimit(1)
+                Text(r.isWorktree ? "" : historyDate(r.commit.date)).foregroundStyle(.secondary).lineLimit(1)
             }
             .width(min: 110, ideal: 160)
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first {
+            if let id = ids.first, id != Commit.worktreeID {
                 Button("Copy Commit ID") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(id, forType: .string)
@@ -108,7 +126,7 @@ private struct CommitTable: View {
             }
         }
         .overlay {
-            if model.historyLoaded && model.commits.isEmpty {
+            if model.historyLoaded && model.commits.isEmpty && model.worktreeRow == nil {
                 ContentUnavailableView("No Commits Yet", systemImage: "clock")
             }
         }
@@ -179,6 +197,22 @@ struct RefChip: View {
         .background(RoundedRectangle(cornerRadius: 4).fill(bg.opacity(ref.kind == .head ? 0 : 0.85)))
         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(ref.isCurrent ? Color.primary.opacity(0.7) : .clear, lineWidth: 1))
         .fixedSize()
+    }
+}
+
+/// A count in a round badge (a capsule once it has two digits). Hidden at 0.
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        if count > 0 {
+            Text("\(count)")
+                .font(.caption2.weight(.bold)).monospacedDigit()
+                .padding(.horizontal, 4)
+                .frame(minWidth: 16, minHeight: 16)
+                .background(Capsule().fill(.secondary.opacity(0.3)))
+                .fixedSize()
+        }
     }
 }
 
