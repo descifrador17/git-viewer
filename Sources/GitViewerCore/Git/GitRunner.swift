@@ -45,8 +45,26 @@ public actor GitRunner {
         let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
         let last = text.split(separator: "\n").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return last.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: last) ? last : "/usr/bin/git"
+        let found = last.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: last) ? last : "/usr/bin/git"
+        return found == "/usr/bin/git" ? (xcrunGit() ?? found) : found
     }()
+
+    /// `/usr/bin/git` is Apple's shim: it runs `xcrun` to find the selected developer dir's git on every call,
+    /// roughly doubling each call's cost. Ask xcrun once for the same binary.
+    private static func xcrunGit() -> String? {
+        let p = Process()
+        p.executableURL = URL(filePath: "/usr/bin/xcrun")
+        p.arguments = ["--find", "git"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        p.standardInput = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let path = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        p.waitUntilExit()
+        return p.terminationStatus == 0 && FileManager.default.isExecutableFile(atPath: path) ? path : nil
+    }
 
     public static func validate(_ args: [String]) throws {
         guard let cmd = args.first, !cmd.hasPrefix("-") else { throw GitError.notAllowed(args.joined(separator: " ")) }
@@ -84,45 +102,50 @@ public actor GitRunner {
     private static func launch(git: String, args: [String], dir: String, timeout: Duration) async throws -> GitResult {
         let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
         return try await withCheckedThrowingContinuation { cont in
-            DispatchQueue.global(qos: .userInitiated).async {
-                let p = Process()
-                p.executableURL = URL(filePath: git)
-                p.arguments = ["-c", "color.ui=never", "-c", "core.quotepath=off"] + args
-                p.currentDirectoryURL = URL(filePath: dir)
-                var env = ProcessInfo.processInfo.environment
-                env["GIT_OPTIONAL_LOCKS"] = "0"
-                env["GIT_TERMINAL_PROMPT"] = "0"
-                env["GIT_PAGER"] = "cat"
-                p.environment = env
-                let out = Pipe(), err = Pipe()
-                p.standardOutput = out
-                p.standardError = err
-                p.standardInput = FileHandle.nullDevice
-                do { try p.run() } catch {
-                    cont.resume(throwing: GitError.launch(error.localizedDescription)); return
-                }
-                let timedOut = OSAllocatedUnfairLock(initialState: false)
-                let kill = DispatchWorkItem { [p] in
-                    timedOut.withLock { $0 = true }
-                    p.terminate()
-                }
-                DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: kill)
-                // Drain both pipes at once: a full stderr pipe would otherwise block git forever.
-                let errData = OSAllocatedUnfairLock(initialState: Data())
-                let group = DispatchGroup()
+            let p = Process()
+            p.executableURL = URL(filePath: git)
+            p.arguments = ["-c", "color.ui=never", "-c", "core.quotepath=off"] + args
+            p.currentDirectoryURL = URL(filePath: dir)
+            var env = ProcessInfo.processInfo.environment
+            env["GIT_OPTIONAL_LOCKS"] = "0"
+            env["GIT_TERMINAL_PROMPT"] = "0"
+            env["GIT_PAGER"] = "cat"
+            p.environment = env
+            let out = Pipe(), err = Pipe()
+            p.standardOutput = out
+            p.standardError = err
+            p.standardInput = FileHandle.nullDevice
+
+            // Done when both pipes hit EOF and the process has exited. No thread waits on exit:
+            // `waitUntilExit()` polls a run loop and added ~7 ms to every call.
+            let group = DispatchGroup()
+            let outData = OSAllocatedUnfairLock(initialState: Data())
+            let errData = OSAllocatedUnfairLock(initialState: Data())
+            group.enter()
+            p.terminationHandler = { _ in group.leave() }
+            do { try p.run() } catch {
+                cont.resume(throwing: GitError.launch(error.localizedDescription)); return
+            }
+            // Drain both pipes at once: a full pipe would otherwise block git forever.
+            for (pipe, sink) in [(out, outData), (err, errData)] {
                 group.enter()
-                DispatchQueue.global().async {
-                    let d = err.fileHandleForReading.readDataToEndOfFile()
-                    errData.withLock { $0 = d }
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let d = pipe.fileHandleForReading.readDataToEndOfFile()
+                    sink.withLock { $0 = d }
                     group.leave()
                 }
-                let outData = out.fileHandleForReading.readDataToEndOfFile()
-                group.wait()
-                p.waitUntilExit()
+            }
+            let timedOut = OSAllocatedUnfairLock(initialState: false)
+            let kill = DispatchWorkItem { [p] in
+                timedOut.withLock { $0 = true }
+                p.terminate()
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds, execute: kill)
+            group.notify(queue: .global(qos: .userInitiated)) { [p] in
                 kill.cancel()
                 if timedOut.withLock({ $0 }) { cont.resume(throwing: GitError.timedOut); return }
                 cont.resume(returning: GitResult(
-                    stdout: outData,
+                    stdout: outData.withLock { $0 },
                     stderr: String(decoding: errData.withLock { $0 }, as: UTF8.self),
                     status: p.terminationStatus))
             }

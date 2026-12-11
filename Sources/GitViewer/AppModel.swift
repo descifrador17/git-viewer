@@ -2,12 +2,21 @@ import AppKit
 import GitViewerCore
 import Observation
 
+/// Tells the open repo to reload. `tick` makes repeated pulses for the same repo distinct.
+struct DetailPulse: Equatable {
+    let repo: String
+    let gitChanged: Bool
+    let tick: Int
+}
+
 struct RootState: Identifiable {
     let path: String
     var tree: TreeNode?
     var isScanning = false
     var isMissing = false
     var id: String { path }
+    /// The tree, or an empty folder node while scanning or missing.
+    var node: TreeNode { tree ?? TreeNode(path: path, isRepo: false, children: []) }
 }
 
 /// Sidebar state: roots, their repo trees, per-repo summaries, selection, aliases.
@@ -18,13 +27,34 @@ final class AppModel {
     private(set) var roots: [RootState] = []
     private(set) var summaries: [String: RepoSummary] = [:]
     private(set) var errors: [String: String] = [:]
-    var selection: String? { didSet { settings.selection = selection } }
+    /// Skips unchanged writes: the sidebar's outline view re-sends the current selection while it reloads,
+    /// and with @Observable even an equal write notifies observers mid-reload (NSTableView "reentrant operation").
+    var selection: String? {
+        get { storedSelection }
+        set {
+            guard newValue != storedSelection else { return }
+            storedSelection = newValue
+            settings.selection = newValue
+        }
+    }
+    private var storedSelection: String?
     var collapsed: Set<String> { didSet { settings.collapsed = collapsed } }
     var filter = ""
     private(set) var renaming: String?
     var renameDraft = ""
 
+    private(set) var detailPulse: DetailPulse?
+    /// Advances every 30 s so relative times ("2 min ago") re-render without git calls.
+    private(set) var clock = Date()
+
     private var repoLists: [String: [String]] = [:]   // root → repos
+    private var watcher: FileWatcher?
+    private var watchedPaths: [String] = []
+    private var externalGitDirs: [String: [String]] = [:]   // worktree common dir outside roots → repos
+    private var lastRefresh: [String: ContinuousClock.Instant] = [:]
+    private var pendingRefresh: [String: Bool] = [:]        // repo → git internals changed (OR'd)
+    private var pendingRescan: Set<String> = []
+    private var pulseTick = 0
     private var repoSet: Set<String> = []
     private var aliasTick = 0                         // read by displayName so renames re-render
 
@@ -32,15 +62,33 @@ final class AppModel {
         self.settings = settings
         collapsed = settings.collapsed
         roots = settings.roots.map { RootState(path: $0) }
-        selection = settings.selection
+        storedSelection = settings.selection
         Task { await initialLoad() }
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                self?.clock = Date()
+            }
+        }
     }
+
+    func ago(_ date: Date) -> String {
+        Self.relative.localizedString(for: date, relativeTo: max(clock, date))
+    }
+
+    private static let relative: RelativeDateTimeFormatter = {
+        let f = RelativeDateTimeFormatter()
+        f.unitsStyle = .full
+        f.dateTimeStyle = .named   // "now", "yesterday"
+        return f
+    }()
 
     private func initialLoad() async {
         let start = ContinuousClock.now
         await withTaskGroup(of: Void.self) { group in
             for root in roots { group.addTask { await self.rescan(root.path) } }
         }
+        updateWatcher()
         let elapsed = ContinuousClock.now - start
         FileHandle.standardError.write(Data("initial load: \(repoSet.count) repos in \(elapsed.formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 2))))\n".utf8))
     }
@@ -82,7 +130,7 @@ final class AppModel {
         renaming = path
     }
 
-    func endRename() { renaming = nil }
+    func endRename() { if renaming != nil { renaming = nil } }
 
     func rename(_ path: String, to alias: String?) {
         settings.setAlias(alias, for: path)
@@ -141,28 +189,128 @@ final class AppModel {
         }
         // Only judge selections under this root: others may not be scanned yet.
         if let s = selection, rootOf(s) == root, node(at: s) == nil { selection = nil }
-        await withTaskGroup(of: Void.self) { group in
-            for repo in repos where summaries[repo] == nil { group.addTask { await self.refreshSummary(repo) } }
-        }
+        await refreshSummaries(repos.filter { summaries[$0] == nil })
     }
 
     func refreshSummary(_ repo: String) async {
-        do {
-            summaries[repo] = try await RepoReader(path: repo, runner: runner).summary()
-            errors[repo] = nil
-        } catch {
-            if !FileManager.default.fileExists(atPath: repo), let root = rootOf(repo) {
-                await rescan(root)
-                return
+        await refreshSummaries([repo])
+    }
+
+    /// Reads summaries concurrently, then applies them in ONE state change: every sidebar row depends on
+    /// `summaries`, so applying 150 results one by one re-renders the whole tree 150 times.
+    func refreshSummaries(_ repos: [String]) async {
+        guard !repos.isEmpty else { return }
+        let runner = runner
+        let results = await withTaskGroup(of: (String, Result<RepoSummary, Error>).self) { group in
+            for repo in repos {
+                group.addTask {
+                    do { return (repo, .success(try await RepoReader(path: repo, runner: runner).summary())) }
+                    catch { return (repo, .failure(error)) }
+                }
             }
-            errors[repo] = Self.describe(error)
+            var out: [(String, Result<RepoSummary, Error>)] = []
+            for await r in group { out.append(r) }
+            return out
+        }
+        var newSummaries = summaries, newErrors = errors
+        var vanishedRoots = Set<String>()
+        for (repo, result) in results {
+            switch result {
+            case .success(let summary):
+                newSummaries[repo] = summary
+                newErrors[repo] = nil
+            case .failure(let error):
+                if !FileManager.default.fileExists(atPath: repo), let root = rootOf(repo) {
+                    vanishedRoots.insert(root)   // deleted on disk: a rescan drops it
+                } else {
+                    newErrors[repo] = Self.describe(error)
+                }
+            }
+        }
+        summaries = newSummaries
+        errors = newErrors
+        for root in vanishedRoots { await rescan(root) }
+    }
+
+    /// Re-reads every summary (⌘R, app activation, dropped FSEvents) and reloads the open repo.
+    func refreshAll() async {
+        clock = Date()
+        await refreshSummaries(Array(repoSet))
+        if let s = selection, isRepo(s) { pulse(s, gitChanged: true) }
+        updateWatcher()
+    }
+
+    // MARK: Live updates
+
+    /// One FSEvents stream over the roots plus worktree git dirs that live outside them.
+    private func updateWatcher() {
+        let rootPaths = roots.map(\.path)
+        var external: [String: [String]] = [:]
+        for (repo, s) in summaries where !rootPaths.contains(where: { s.gitCommonDir == $0 || s.gitCommonDir.hasPrefix($0 + "/") }) {
+            external[s.gitCommonDir, default: []].append(repo)
+        }
+        externalGitDirs = external
+        let paths = (rootPaths + external.keys).sorted()
+        guard paths != watchedPaths else { return }
+        watchedPaths = paths
+        watcher?.stop()
+        watcher = FileWatcher(paths: paths) { [weak self] events in
+            Task { @MainActor in self?.handle(events) }
+        }
+        watcher?.start()
+    }
+
+    private func handle(_ events: [FileEvent]) {
+        if events.contains(where: \.mustScanSubDirs) {   // FSEvents dropped detail: re-read everything
+            roots.forEach { scheduleRescan($0.path) }
+            Task { await refreshAll() }
+            return
+        }
+        // ponytail: linear scan of repos per event; fine for hundreds of repos, index by path prefix if it shows in profiles
+        let repos = Array(repoSet), rootPaths = roots.map(\.path)
+        var actions = Set<WatchAction>()
+        for e in events {
+            actions.formUnion(EventRouter.route(e.path, repos: repos, roots: rootPaths, externalGitDirs: externalGitDirs))
+        }
+        for a in actions {
+            switch a {
+            case .repo(let r, let gitInternal): scheduleRefresh(r, gitInternal: gitInternal)
+            case .rescan(let root): scheduleRescan(root)
+            }
         }
     }
 
-    func refreshAll() async {
-        await withTaskGroup(of: Void.self) { group in
-            for repo in repoSet { group.addTask { await self.refreshSummary(repo) } }
+    /// Trailing 0.5 s debounce, at most one refresh per repo every 2 s while events keep coming.
+    private func scheduleRefresh(_ repo: String, gitInternal: Bool) {
+        if let pending = pendingRefresh[repo] {
+            pendingRefresh[repo] = pending || gitInternal
+            return
         }
+        pendingRefresh[repo] = gitInternal
+        let elapsed = lastRefresh[repo].map { ContinuousClock.now - $0 } ?? .seconds(60)
+        let delay = max(.milliseconds(500), .seconds(2) - elapsed)
+        Task {
+            try? await Task.sleep(for: delay)
+            let gitChanged = pendingRefresh.removeValue(forKey: repo) ?? false
+            lastRefresh[repo] = .now
+            await refreshSummary(repo)
+            if repo == selection { pulse(repo, gitChanged: gitChanged) }
+        }
+    }
+
+    private func scheduleRescan(_ root: String) {
+        guard pendingRescan.insert(root).inserted else { return }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            pendingRescan.remove(root)
+            await rescan(root)
+            updateWatcher()
+        }
+    }
+
+    private func pulse(_ repo: String, gitChanged: Bool) {
+        pulseTick += 1
+        detailPulse = DetailPulse(repo: repo, gitChanged: gitChanged, tick: pulseTick)
     }
 
     static func describe(_ error: Error) -> String {

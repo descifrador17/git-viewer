@@ -2,6 +2,7 @@ import GitViewerCore
 import SwiftUI
 
 struct StashesView: View {
+    @Environment(AppModel.self) private var app
     @Bindable var model: RepoModel
 
     var body: some View {
@@ -16,7 +17,7 @@ struct StashesView: View {
                                 HStack {
                                     Text(s.name).font(.system(.callout, design: .monospaced)).fontWeight(.medium)
                                     Spacer()
-                                    Text(s.date.formatted(.relative(presentation: .named))).font(.caption).foregroundStyle(.secondary)
+                                    Text(app.ago(s.date)).font(.caption).foregroundStyle(.secondary)
                                 }
                                 Text(s.message).foregroundStyle(.secondary).lineLimit(2)
                             }

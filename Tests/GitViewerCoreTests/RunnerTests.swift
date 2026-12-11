@@ -41,3 +41,22 @@ import Testing
         #expect(canonicalPath(URL(filePath: "/nope/\u{2603}/x/../y/")) == "/nope/\u{2603}/y")   // missing paths: standardized only
     }
 }
+
+extension RunnerTests {
+    @Test func resolvesPastTheXcrunShim() {
+        let p = GitRunner.resolveGitPath()
+        #expect(FileManager.default.isExecutableFile(atPath: p))
+        #expect(p != "/usr/bin/git")   // the shim re-launches git through xcrun on every call: ~2x slower
+    }
+}
+
+extension RunnerTests {
+    /// Measured: 0.58 s with `waitUntilExit()` (run-loop polling), 0.22 s with a termination handler.
+    @Test func callsAddLittleOverGitItself() async throws {
+        let f = try Fixture(); try f.git("init")
+        let r = GitRunner()
+        let start = ContinuousClock.now
+        for _ in 0..<50 { _ = try await r.run(["rev-parse", "--git-dir"], in: f.path) }
+        #expect(ContinuousClock.now - start < .milliseconds(450))
+    }
+}

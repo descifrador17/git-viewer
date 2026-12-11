@@ -2,6 +2,7 @@ import GitViewerCore
 import SwiftUI
 
 struct BranchesView: View {
+    @Environment(AppModel.self) private var app
     @Bindable var model: RepoModel
     @State private var selection: RefInfo.ID?
 
@@ -48,7 +49,7 @@ struct BranchesView: View {
             .width(min: 50, ideal: 80)
             TableColumn("Last Commit") { r in Text(r.subject).lineLimit(1) }
             TableColumn("When") { r in
-                Text(r.date.formatted(.relative(presentation: .named))).foregroundStyle(.secondary).lineLimit(1)
+                Text(app.ago(r.date)).foregroundStyle(.secondary).lineLimit(1)
             }
             .width(min: 80, ideal: 120)
         } rows: {

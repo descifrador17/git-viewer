@@ -50,7 +50,7 @@ struct FolderOverview: View {
                     if let s = r.summary, let subject = s.lastSubject {
                         HStack(spacing: 4) {
                             Text(subject).lineLimit(1)
-                            if let d = s.lastDate { Text("· \(d.formatted(.relative(presentation: .named)))").foregroundStyle(.secondary).fixedSize() }
+                            if let d = s.lastDate { Text("· \(app.ago(d))").foregroundStyle(.secondary).fixedSize() }
                         }
                     }
                 }

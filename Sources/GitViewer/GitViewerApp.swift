@@ -32,6 +32,9 @@ struct ContentView: View {
         } detail: {
             DetailView()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await model.refreshAll() }
+        }
     }
 }
 

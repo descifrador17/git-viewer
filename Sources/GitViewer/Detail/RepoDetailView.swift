@@ -12,6 +12,9 @@ struct RepoDetailView: View {
     var body: some View {
         content
             .task { await model.reload(gitChanged: true) }
+            .onChange(of: app.detailPulse) {
+                if let p = app.detailPulse, p.repo == model.path { Task { await model.reload(gitChanged: p.gitChanged) } }
+            }
             .focusedSceneValue(\.repoTab, $model.tab)
             .navigationTitle(app.displayName(model.path))
             .navigationSubtitle(subtitle)
@@ -53,7 +56,7 @@ struct RepoDetailView: View {
             if s.status.branch.ahead > 0 { branch += " ↑\(s.status.branch.ahead)" }
             if s.status.branch.behind > 0 { branch += " ↓\(s.status.branch.behind)" }
             parts.append(branch)
-            parts.append(s.lastFetch.map { "fetched \($0.formatted(.relative(presentation: .named)))" } ?? "never fetched")
+            parts.append(s.lastFetch.map { "fetched \(app.ago($0))" } ?? "never fetched")
         }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }

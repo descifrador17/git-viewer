@@ -10,11 +10,7 @@ struct SidebarView: View {
         List(selection: $model.selection) {
             Section("Repositories") {
                 ForEach(model.visibleRoots) { root in
-                    if let tree = root.tree {
-                        NodeView(node: tree, isRoot: true)
-                    } else {
-                        SidebarRow(path: root.path, isRepo: false, isRoot: true).tag(root.path)
-                    }
+                    NodeView(node: root.node, isRoot: true)
                 }
             }
         }
@@ -78,6 +74,9 @@ private struct NodeView: View {
         Binding(
             get: { !model.filter.isEmpty || !model.collapsed.contains(node.path) },
             set: { open in
+                // Write only on a real change: the outline view calls this while laying out, and a
+                // no-op write still notifies observers (NSTableView "reentrant operation").
+                guard open == model.collapsed.contains(node.path) else { return }
                 if open { model.collapsed.remove(node.path) } else { model.collapsed.insert(node.path) }
             })
     }
