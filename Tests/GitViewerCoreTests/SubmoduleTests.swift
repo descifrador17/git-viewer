@@ -83,3 +83,17 @@ extension SubmoduleTests {
                 == [.repo("/r/app/ui", gitInternal: true), .repo("/r/app", gitInternal: false)])
     }
 }
+
+extension SubmoduleTests {
+    /// `git submodule update --init` / `deinit` / editing .gitmodules inside a repo change which repos exist there.
+    @Test func submoduleCheckoutOrRemovalRescans() {
+        func rescans(_ path: String, _ repos: [String]) -> Bool {
+            EventRouter.route(path, repos: repos, roots: ["/r"], gitDirOwners: [:]).contains(.rescan(root: "/r"))
+        }
+        #expect(rescans("/r/app/libs/core/.git", ["/r/app"]))              // a submodule checked out
+        #expect(rescans("/r/app/ui/.git", ["/r/app", "/r/app/ui"]))        // a known submodule's .git goes (deinit)
+        #expect(rescans("/r/app/.gitmodules", ["/r/app"]))
+        #expect(!rescans("/r/app/.git", ["/r/app"]))                       // a top-level repo's own .git: refresh only
+        #expect(!rescans("/r/app/src/x.swift", ["/r/app"]))
+    }
+}

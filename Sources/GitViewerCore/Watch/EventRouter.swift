@@ -20,8 +20,15 @@ public enum EventRouter {
             let rest = path.dropFirst(repo.count)
             actions.insert(.repo(repo, gitInternal: rest == "/.git" || (rest.hasPrefix("/.git/") && changesHistory(rest.dropFirst(6)))))
         }
+        let root = roots.filter(under).max(by: { $0.count < $1.count })
+        // A submodule checked out, removed or (un)listed: the repos inside this repo changed.
+        let name = path.split(separator: "/").last
+        let parent = (path as NSString).deletingLastPathComponent
+        if let root, name == ".gitmodules" || (name == ".git" && repos.contains { parent.hasPrefix($0 + "/") }) {
+            actions.insert(.rescan(root: root))
+        }
         if !actions.isEmpty { return actions }
-        guard let root = roots.filter(under).max(by: { $0.count < $1.count }) else { return [] }
+        guard let root else { return [] }
         let inside = path.dropFirst(root.count).split(separator: "/")
         if inside.contains(where: { RepoScanner.skipNames.contains(String($0)) }) { return [] }
         return [.rescan(root: root)]
