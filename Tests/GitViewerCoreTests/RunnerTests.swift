@@ -51,12 +51,39 @@ extension RunnerTests {
 }
 
 extension RunnerTests {
-    /// Measured: 0.58 s with `waitUntilExit()` (run-loop polling), 0.22 s with a termination handler.
+    /// The runner must add little over launching git directly. Measured against bare posix_spawn+waitpid of the
+    /// same command, under the same machine load, so a busy Mac doesn't fail it. The old `waitUntilExit()` runner
+    /// (run-loop polling) took ~2.6× bare git; the current one is ~1×.
     @Test func callsAddLittleOverGitItself() async throws {
         let f = try Fixture(); try f.git("init")
         let r = GitRunner()
-        let start = ContinuousClock.now
-        for _ in 0..<50 { _ = try await r.run(["rev-parse", "--git-dir"], in: f.path) }
-        #expect(ContinuousClock.now - start < .milliseconds(450))
+        let git = GitRunner.resolveGitPath()
+        func bare() -> Duration {
+            let start = ContinuousClock.now
+            for _ in 0..<50 {
+                var pid: pid_t = 0
+                let args: [String] = [git, "-C", f.path, "rev-parse", "--git-dir"]
+                var argv: [UnsafeMutablePointer<CChar>?] = args.map { strdup($0) }
+                argv.append(nil)
+                var actions: posix_spawn_file_actions_t?
+                posix_spawn_file_actions_init(&actions)
+                posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0)
+                posix_spawn(&pid, git, &actions, nil, argv, environ)
+                var status: Int32 = 0
+                waitpid(pid, &status, 0)
+                posix_spawn_file_actions_destroy(&actions)
+                argv.forEach { free($0) }
+            }
+            return ContinuousClock.now - start
+        }
+        func viaRunner() async throws -> Duration {
+            let start = ContinuousClock.now
+            for _ in 0..<50 { _ = try await r.run(["rev-parse", "--git-dir"], in: f.path) }
+            return ContinuousClock.now - start
+        }
+        // best of two rounds each, interleaved, to damp scheduling noise
+        var b = bare(), v = try await viaRunner()
+        b = min(b, bare()); v = min(v, try await viaRunner())
+        #expect(v < b * 1.6, "runner \(v) vs bare git \(b)")
     }
 }
