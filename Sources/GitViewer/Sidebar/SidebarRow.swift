@@ -14,6 +14,9 @@ struct SidebarRow: View {
                 .foregroundStyle(isRepo ? Color.secondary : Color.accentColor)
                 .frame(width: 16)
             Text(model.displayName(path)).lineLimit(1).layoutPriority(1)
+            if model.isPinned(path) {
+                Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary).accessibilityLabel("Pinned")
+            }
             if let secondary {
                 Text(secondary)
                     .font(.callout)
@@ -52,6 +55,8 @@ struct SidebarRow: View {
     }
 
     @ViewBuilder private var menu: some View {
+        Button(model.isPinned(path) ? "Unpin" : "Pin") { model.togglePin(path) }
+        Divider()
         Button("Rename…") { model.beginRename(path) }
         Button("Reset to “\(model.realName(path))”") { model.rename(path, to: nil) }
             .disabled(!model.hasAlias(path))

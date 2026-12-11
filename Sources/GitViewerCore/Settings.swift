@@ -32,6 +32,12 @@ public struct Settings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue.sorted(), forKey: "collapsed") }
     }
 
+    /// Folders and repos pinned to the top of their list.
+    public var pinned: Set<String> {
+        get { Set(defaults.stringArray(forKey: "pinned") ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: "pinned") }
+    }
+
     public var selection: String? {
         get { defaults.string(forKey: "selection") }
         nonmutating set { defaults.set(newValue, forKey: "selection") }

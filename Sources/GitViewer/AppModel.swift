@@ -37,6 +37,8 @@ final class AppModel {
     }
     private var storedSelection: String?
     var collapsed: Set<String> { didSet { settings.collapsed = collapsed } }
+    /// Pinned folders and repos sort to the top of their list (roots too).
+    private(set) var pinned: Set<String> { didSet { settings.pinned = pinned; rebuildTrees() } }
     var filter = ""
     private(set) var renaming: String?
     var renameDraft = ""
@@ -59,6 +61,7 @@ final class AppModel {
     init(settings: Settings = Settings()) {
         self.settings = settings
         collapsed = settings.collapsed
+        pinned = settings.pinned
         roots = settings.roots.map { RootState(path: $0) }
         storedSelection = settings.selection
         Task { await initialLoad() }
@@ -188,7 +191,7 @@ final class AppModel {
         repoSet = Set(repoLists.values.joined())
         roots[j].isMissing = !FileManager.default.fileExists(atPath: root)
         roots[j].isScanning = false
-        roots[j].tree = roots[j].isMissing ? nil : RepoTree.build(root: root, repos: repos, name: displayName)
+        roots[j].tree = roots[j].isMissing ? nil : RepoTree.build(root: root, repos: repos, name: displayName, isPinned: pinned.contains)
         for gone in old.subtracting(repos) {
             summaries[gone] = nil
             errors[gone] = nil
@@ -352,8 +355,15 @@ final class AppModel {
         return walk(n)
     }
 
+    func isPinned(_ path: String) -> Bool { pinned.contains(path) }
+
+    func togglePin(_ path: String) {
+        if pinned.contains(path) { pinned.remove(path) } else { pinned.insert(path) }
+    }
+
     var visibleRoots: [RootState] {
         let q = filter.trimmingCharacters(in: .whitespaces)
+        let roots = roots.filter { pinned.contains($0.path) } + roots.filter { !pinned.contains($0.path) }   // pinned first, else as added
         guard !q.isEmpty else { return roots }
         return roots.compactMap { root in
             guard let tree = root.tree,
@@ -368,7 +378,8 @@ final class AppModel {
 
     private func rebuildTrees() {
         for i in roots.indices where roots[i].tree != nil {
-            roots[i].tree = RepoTree.build(root: roots[i].path, repos: repoLists[roots[i].path] ?? [], name: displayName)
+            roots[i].tree = RepoTree.build(root: roots[i].path, repos: repoLists[roots[i].path] ?? [], name: displayName,
+                                           isPinned: pinned.contains)
         }
     }
 }

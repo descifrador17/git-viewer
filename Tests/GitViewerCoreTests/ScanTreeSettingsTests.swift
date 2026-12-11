@@ -34,6 +34,22 @@ import Testing
         #expect(t.children[1].children.map(\.isRepo) == [true, true])
     }
 
+    @Test func pinnedSortFirst() throws {
+        let root = try layout(); let repos = RepoScanner.findRepos(in: root)
+        let pins: Set = [root + "/wt", root + "/clone-1/chat"]
+        let t = RepoTree.build(root: root, repos: repos,
+                               name: { $0.hasSuffix("clone-2") ? "A first" : URL(filePath: $0).lastPathComponent },
+                               isPinned: pins.contains)
+        #expect(t.children.map { URL(filePath: $0.path).lastPathComponent } == ["wt", "clone-2", "clone-1"])
+        #expect(t.children[2].children.map { URL(filePath: $0.path).lastPathComponent } == ["chat", "backend"])   // at every level
+    }
+
+    @Test func pinsPersist() throws {
+        let s = Settings(defaults: try #require(UserDefaults(suiteName: "gv-test-\(UUID())")))
+        #expect(s.pinned.isEmpty)
+        s.pinned = ["/r/a", "/r/b"]; #expect(s.pinned == ["/r/a", "/r/b"])
+    }
+
     @Test func filterKeepsAncestorsAndSubtrees() throws {
         let root = try layout()
         let t = RepoTree.build(root: root, repos: RepoScanner.findRepos(in: root)) { URL(filePath: $0).lastPathComponent }

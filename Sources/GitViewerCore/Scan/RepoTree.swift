@@ -9,15 +9,20 @@ public struct TreeNode: Identifiable, Hashable, Sendable {
 
 public enum RepoTree {
     /// Mirrors the disk from `root` down to each repo. Folders without repos never appear. A repo can have
-    /// children too: its submodules (with any folders between). Siblings sort by `name` (display name, so aliases sort).
-    public static func build(root: String, repos: [String], name: (String) -> String) -> TreeNode {
+    /// children too: its submodules (with any folders between). Siblings sort pinned first, then by `name`
+    /// (display name, so aliases sort).
+    public static func build(root: String, repos: [String], name: (String) -> String,
+                             isPinned: (String) -> Bool = { _ in false }) -> TreeNode {
         func node(_ path: String, _ repos: [String]) -> TreeNode {
             let below = repos.filter { $0.hasPrefix(path + "/") }
             let groups = Dictionary(grouping: below) { repo in
                 repo.dropFirst(path.count + 1).split(separator: "/").first.map(String.init) ?? ""
             }
             let children = groups.map { node(path + "/" + $0.key, $0.value) }
-                .sorted { name($0.path).localizedStandardCompare(name($1.path)) == .orderedAscending }
+                .sorted { a, b in
+                    let (pa, pb) = (isPinned(a.path), isPinned(b.path))
+                    return pa != pb ? pa : name(a.path).localizedStandardCompare(name(b.path)) == .orderedAscending
+                }
             return TreeNode(path: path, isRepo: repos.contains(path), children: children)
         }
         return node(root, repos.filter { $0 == root || $0.hasPrefix(root + "/") })
