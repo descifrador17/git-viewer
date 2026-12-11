@@ -30,7 +30,8 @@ struct RepoDetailView: View {
         switch model.tab {
         case .changes: ChangesView(model: model)
         case .history: HistoryView(model: model)
-        case .branches, .stashes: ContentUnavailableView(model.tab.rawValue, systemImage: "hammer")
+        case .branches: BranchesView(model: model)
+        case .stashes: StashesView(model: model)
         }
     }
 

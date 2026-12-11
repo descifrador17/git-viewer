@@ -40,6 +40,15 @@ final class RepoModel {
     private var loadingMore = false
     private var historyGen = 0
 
+    // Branches & stashes
+    private(set) var refs: [RefInfo] = []
+    private(set) var refsLoaded = false
+    private(set) var stashes: [Stash] = []
+    private(set) var stashesLoaded = false
+    var selectedStash: Stash.ID?
+    private(set) var stashFiles: [StashFile] = []
+    var selectedStashFile: StashFile.ID?
+
     // One diff per tab, so switching tabs keeps each tab's selection and diff.
     private(set) var diffs: [RepoTab: FileDiff] = [:]
     private var diffTargets: [RepoTab: DiffTarget] = [:]
@@ -60,6 +69,8 @@ final class RepoModel {
             await resetHistory()
             if let keep, commits.contains(where: { $0.id == keep }) { selectedCommit = keep } else { selectedCommit = nil }
         }
+        if gitChanged && refsLoaded { await loadRefs() }
+        if gitChanged && stashesLoaded { await loadStashes() }
     }
 
     var selectedFileChange: FileChange? {
@@ -133,16 +144,16 @@ final class RepoModel {
         if let sel = selectedCommit, !commits.contains(where: { $0.id == sel }) { selectedCommit = nil }
     }
 
-    func loadMoreHistory() async {
+    func loadMoreHistory(limit: Int = 500) async {
         guard !loadingMore, !historyDone else { return }
         loadingMore = true
         let gen = historyGen
-        let page = (try? await reader.history(scope: scope, skip: commits.count)) ?? []
+        let page = (try? await reader.history(scope: scope, skip: commits.count, limit: limit)) ?? []
         guard gen == historyGen else { return }   // a reset started its own load meanwhile
         loadingMore = false
         commits += page
         graph += layout.append(page)
-        if page.count < 500 { historyDone = true }
+        if page.count < limit { historyDone = true }
     }
 
     /// Rows to show (commit + its graph row), after the filter.
@@ -188,10 +199,8 @@ final class RepoModel {
     func selectCommit(_ sha: String) async {
         historyFilter = ""
         if !historyLoaded { await resetHistory() }
-        while !commits.contains(where: { $0.id == sha }) && !historyDone && commits.count < 5_000 {
-            let before = commits.count
-            await loadMoreHistory()
-            if commits.count == before { break }
+        if !commits.contains(where: { $0.id == sha }) && commits.count < 5_000 {
+            await loadMoreHistory(limit: 5_000 - commits.count)   // one git call and one table update, not ten
         }
         if !commits.contains(where: { $0.id == sha }) {
             refScope = sha
@@ -200,6 +209,56 @@ final class RepoModel {
         selectedCommit = sha
         await loadSelectedCommit()
     }
+
+    // MARK: Branches & stashes
+
+    func loadRefs() async {
+        refs = (try? await reader.refs()) ?? []
+        refsLoaded = true
+    }
+
+    func loadStashes() async {
+        stashes = (try? await reader.stashes()) ?? []
+        stashesLoaded = true
+        if let sel = selectedStash, !stashes.contains(where: { $0.id == sel }) { selectedStash = nil }
+    }
+
+    func loadSelectedStash() async {
+        guard let s = stashes.first(where: { $0.id == selectedStash }) else {
+            stashFiles = []
+            selectedStashFile = nil
+            await showDiff(nil, in: .stashes)
+            return
+        }
+        var files: [StashFile] = []
+        if let base = s.parents.first {
+            for c in (try? await reader.files(sha: s.sha, parent: base)) ?? [] {
+                files.append(StashFile(group: "Changes", change: c,
+                                       target: .commit(sha: s.sha, parent: base, path: c.path, orig: c.origPath)))
+            }
+        }
+        if s.parents.count == 3 {   // stash -u keeps untracked files in a third parent
+            let u = s.parents[2]
+            for c in (try? await reader.files(sha: u, parent: nil)) ?? [] {
+                files.append(StashFile(group: "Untracked", change: c, target: .commit(sha: u, parent: nil, path: c.path, orig: nil)))
+            }
+        }
+        guard selectedStash == s.id else { return }
+        stashFiles = files
+        selectedStashFile = files.first?.id
+        await loadSelectedStashFile()
+    }
+
+    func loadSelectedStashFile() async {
+        await showDiff(stashFiles.first { $0.id == selectedStashFile }?.target, in: .stashes)
+    }
+}
+
+struct StashFile: Identifiable {
+    let group: String          // "Changes" or "Untracked"
+    let change: FileChange
+    let target: DiffTarget
+    var id: String { "\(group):\(change.path)" }
 }
 
 struct HistoryRow: Identifiable {

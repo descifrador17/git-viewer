@@ -64,6 +64,7 @@ private struct CommitTable: View {
         let graphWidth = min(max(CGFloat(lanes) * GraphCell.laneWidth + 24, 44), 220)   // + cell padding
         let lastIDs = Set(rows.suffix(50).map(\.id))
 
+        ScrollViewReader { proxy in
         Table(rows, selection: $model.selectedCommit) {
             TableColumn("Graph") { r in
                 GraphCell(row: r.graph, isMerge: r.commit.parents.count > 1)
@@ -106,6 +107,8 @@ private struct CommitTable: View {
             if model.historyLoaded && model.commits.isEmpty {
                 ContentUnavailableView("No Commits Yet", systemImage: "clock")
             }
+        }
+        .onChange(of: model.selectedCommit) { if let id = model.selectedCommit { proxy.scrollTo(id, anchor: .center) } }
         }
     }
 }
