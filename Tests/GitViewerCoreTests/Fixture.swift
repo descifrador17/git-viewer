@@ -1,4 +1,5 @@
 import Foundation
+@testable import GitViewerCore
 
 /// A throwaway directory for tests. Tests may write here with plain git; the app never writes.
 struct Fixture {
@@ -13,7 +14,7 @@ struct Fixture {
         _ = Self.isolateConfig
         let url = FileManager.default.temporaryDirectory.appending(path: "gv-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        path = url.resolvingSymlinksInPath().path
+        path = canonicalPath(url)
     }
 
     @discardableResult

@@ -33,3 +33,11 @@ import Testing
         #expect(r.status == 1 && r.text.contains("+x"))
     }
 }
+
+@Suite struct PathsTests {
+    @Test func canonicalMatchesFSEventsSpelling() {
+        #expect(canonicalPath(URL(filePath: "/var")) == "/private/var")          // FSEvents reports real paths
+        #expect(canonicalPath(URL(filePath: "/tmp/")) == "/private/tmp")
+        #expect(canonicalPath(URL(filePath: "/nope/\u{2603}/x/../y/")) == "/nope/\u{2603}/y")   // missing paths: standardized only
+    }
+}
