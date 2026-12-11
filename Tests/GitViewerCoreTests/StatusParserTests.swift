@@ -35,3 +35,13 @@ import Testing
         #expect(c.map { "\($0.kind)|\($0.origPath ?? "")|\($0.path)" } == ["M||a.swift", "R|old b.txt|new b.txt", "A||c"])
     }
 }
+
+extension StatusParserTests {
+    @Test func upstreamGoneWhenNoAheadBehind() {
+        let gone = StatusParser.parse(Self.z(["# branch.oid 1111111111111111111111111111111111111111", "# branch.head old", "# branch.upstream origin/old"]))
+        #expect(gone.branch.upstreamGone)
+        let fine = StatusParser.parse(Self.z(["# branch.head main", "# branch.upstream origin/main", "# branch.ab +0 -0"]))
+        #expect(!fine.branch.upstreamGone)
+        #expect(!StatusParser.parse(Self.z(["# branch.head main"])).branch.upstreamGone)
+    }
+}

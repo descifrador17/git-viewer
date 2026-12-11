@@ -20,6 +20,8 @@ public struct BranchState: Hashable, Sendable {
     public var upstream: String?
     public var ahead = 0
     public var behind = 0
+    /// Upstream configured but deleted on the remote (git omits ahead/behind then).
+    public var upstreamGone = false
 }
 
 public struct RepoStatus: Hashable, Sendable {
@@ -37,6 +39,7 @@ public enum StatusParser {
         let fields = nulFields(data)
         var branch = BranchState()
         var stashCount = 0
+        var sawAheadBehind = false
         var conflicted: [FileChange] = [], staged: [FileChange] = [], unstaged: [FileChange] = [], untracked: [FileChange] = []
 
         func add(_ xy: Substring, path: String, orig: String?) {
@@ -58,6 +61,7 @@ public enum StatusParser {
                 case "branch.head": branch.head = value == "(detached)" ? nil : value
                 case "branch.upstream": branch.upstream = value
                 case "branch.ab":
+                    sawAheadBehind = true
                     let ab = value.split(separator: " ")
                     branch.ahead = ab.first.flatMap { Int($0.dropFirst()) } ?? 0
                     branch.behind = ab.dropFirst().first.flatMap { Int($0.dropFirst()) } ?? 0
@@ -83,6 +87,7 @@ public enum StatusParser {
             default: break   // "!" ignored entries
             }
         }
+        branch.upstreamGone = branch.upstream != nil && !sawAheadBehind
         return RepoStatus(branch: branch, changes: conflicted + staged + unstaged + untracked, stashCount: stashCount)
     }
 

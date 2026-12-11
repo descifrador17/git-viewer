@@ -54,6 +54,23 @@ final class AppModel {
         return settings.alias(for: path) ?? realName(path)
     }
 
+    /// Display names from just below `ancestor` down to `path`, e.g. ["Notify work", "backend"].
+    func aliasChain(from ancestor: String, to path: String) -> [String] {
+        var names: [String] = []
+        var p = path
+        while p.count > ancestor.count, p.hasPrefix(ancestor) {
+            names.insert(displayName(p), at: 0)
+            p = (p as NSString).deletingLastPathComponent
+        }
+        return names
+    }
+
+    /// Where a repo sits, by display names: "Clients / Notify work".
+    func location(of path: String) -> String {
+        guard let root = rootOf(path) else { return "" }
+        return ([displayName(root)] + aliasChain(from: root, to: path).dropLast()).joined(separator: " / ")
+    }
+
     func hasAlias(_ path: String) -> Bool {
         _ = aliasTick
         return settings.alias(for: path) != nil

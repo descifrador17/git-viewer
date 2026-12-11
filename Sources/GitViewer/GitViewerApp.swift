@@ -16,6 +16,8 @@ struct GitViewerApp: App {
             }
             CommandGroup(after: .toolbar) {
                 Button("Refresh") { Task { await model.refreshAll() } }.keyboardShortcut("r")
+                Divider()
+                TabCommands()
             }
         }
     }
@@ -45,12 +47,29 @@ struct DetailView: View {
             } actions: {
                 Button("Add Folder…") { model.presentAddFolder() }
             }
-        } else if let sel = model.selection {
-            Text(model.displayName(sel)).font(.title2).foregroundStyle(.secondary)
-                .navigationTitle(model.displayName(sel))
+        } else if let sel = model.selection, let error = model.errors[sel] {
+            ContentUnavailableView("Can’t Read This Repository", systemImage: "exclamationmark.triangle",
+                                   description: Text(error))
+        } else if let sel = model.selection, model.isRepo(sel) {
+            RepoDetailView(path: sel, runner: model.runner).id(sel)
+        } else if let sel = model.selection, model.node(at: sel) != nil {
+            FolderOverview(folder: sel)
         } else {
             ContentUnavailableView("Select a Repository", systemImage: "sidebar.left",
                                    description: Text("Pick a repository or folder in the sidebar."))
+        }
+    }
+}
+
+/// View → Changes / History / Branches / Stashes (⌘1–⌘4) for the open repo.
+struct TabCommands: View {
+    @FocusedBinding(\.repoTab) private var tab
+
+    var body: some View {
+        ForEach(Array(RepoTab.allCases.enumerated()), id: \.element) { i, t in
+            Button(t.rawValue) { tab = t }
+                .keyboardShortcut(KeyEquivalent(Character(String(i + 1))))
+                .disabled(tab == nil)
         }
     }
 }
