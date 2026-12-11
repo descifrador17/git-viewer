@@ -6,13 +6,31 @@ import SwiftUI
 struct TerminalHost: NSViewRepresentable {
     let session: TerminalSession
 
-    func makeNSView(context: Context) -> LocalProcessTerminalView {
-        let view = session.view
-        DispatchQueue.main.async { view.window?.makeFirstResponder(view) }   // type straight away
-        return view
+    func makeNSView(context: Context) -> TerminalContainer { TerminalContainer(session.view) }
+    func updateNSView(_ nsView: TerminalContainer, context: Context) {}
+}
+
+/// Hosts the session's terminal view and focuses it once it is actually in a window. An async
+/// makeFirstResponder could run before SwiftUI attached the view (seen after closing a tab), leaving the
+/// next tab unfocused.
+final class TerminalContainer: NSView {
+    let terminal: LocalProcessTerminalView
+
+    init(_ terminal: LocalProcessTerminalView) {
+        self.terminal = terminal
+        super.init(frame: .zero)
+        terminal.removeFromSuperview()
+        terminal.frame = bounds
+        terminal.autoresizingMask = [.width, .height]
+        addSubview(terminal)
     }
 
-    func updateNSView(_ nsView: LocalProcessTerminalView, context: Context) {}
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.makeFirstResponder(terminal)   // type straight away
+    }
 }
 
 /// The bottom terminal panel: resize edge, tab strip, active terminal.

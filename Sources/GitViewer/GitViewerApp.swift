@@ -3,12 +3,14 @@ import SwiftUI
 
 @main
 struct GitViewerApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model = AppModel()
     @State private var terminals = TerminalStore()
 
     var body: some Scene {
         Window("GitViewer", id: "main") {
             ContentView().environment(model).environment(terminals)
+                .onAppear { appDelegate.terminals = terminals }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
@@ -54,6 +56,32 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             Task { await model.refreshAll() }
         }
+        .task {
+            // The panel was open when the app quit: reopen it with one terminal in the selected location.
+            if terminals.isOpen && terminals.sessions.isEmpty {
+                let t = model.terminalTarget()
+                terminals.open(at: t.path, label: t.label)
+            }
+        }
+    }
+}
+
+/// Asks before quitting while a terminal is still running a command (an editor, a rebase, a long build…).
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var terminals: TerminalStore?
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let terminals else { return .terminateNow }
+        terminals.refreshBusy()
+        let n = terminals.busyCount
+        guard n > 0 else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = n == 1
+            ? "1 terminal is still running a command. Quit anyway?"
+            : "\(n) terminals are still running commands. Quit anyway?"
+        alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Cancel")
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
     }
 }
 

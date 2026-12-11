@@ -12,6 +12,7 @@ APP=build/GitViewer.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/GitViewer"
+strip -x "$APP/Contents/MacOS/GitViewer"   # drop local symbols: 8.1 MB → 4.5 MB with SwiftTerm (before signing)
 # App icon. Source artwork lives in logo/ (git-ignored); rebuild with logo/scripts/export-icns.sh and copy here.
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
