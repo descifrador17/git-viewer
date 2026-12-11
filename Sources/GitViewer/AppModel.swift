@@ -119,6 +119,14 @@ final class AppModel {
         return ([displayName(root)] + aliasChain(from: root, to: path).dropLast()).joined(separator: " / ")
     }
 
+    /// Where a new terminal starts and what its tab is called: the selected repo or folder, else home.
+    func terminalTarget() -> (path: String, label: String) {
+        guard let sel = selection, FileManager.default.fileExists(atPath: sel), let root = rootOf(sel) else {
+            return (NSHomeDirectory(), "~")
+        }
+        return (sel, sel == root ? displayName(root) : aliasChain(from: root, to: sel).joined(separator: " / "))
+    }
+
     func hasAlias(_ path: String) -> Bool {
         _ = aliasTick
         return settings.alias(for: path) != nil
