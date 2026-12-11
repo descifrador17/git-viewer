@@ -64,13 +64,14 @@ private struct NodeView: View {
     let isRoot: Bool
 
     var body: some View {
-        if node.isRepo {
-            SidebarRow(path: node.path, isRepo: true, isRoot: isRoot).tag(node.path)
+        if node.children.isEmpty {
+            SidebarRow(path: node.path, isRepo: node.isRepo, isRoot: isRoot).tag(node.path)
         } else {
+            // Folders, and repos with submodules: the row stays selectable, its children fold under it.
             DisclosureGroup(isExpanded: expanded) {
                 ForEach(node.children) { NodeView(node: $0, isRoot: false) }
             } label: {
-                SidebarRow(path: node.path, isRepo: false, isRoot: isRoot)
+                SidebarRow(path: node.path, isRepo: node.isRepo, isRoot: isRoot)
             }
             .tag(node.path)
         }

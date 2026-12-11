@@ -348,7 +348,7 @@ final class AppModel {
     /// Repos under a folder, in sidebar order.
     func repos(under folder: String) -> [String] {
         guard let n = node(at: folder) else { return [] }
-        func walk(_ n: TreeNode) -> [String] { n.isRepo ? [n.path] : n.children.flatMap(walk) }
+        func walk(_ n: TreeNode) -> [String] { (n.isRepo ? [n.path] : []) + n.children.flatMap(walk) }   // submodules too
         return walk(n)
     }
 
