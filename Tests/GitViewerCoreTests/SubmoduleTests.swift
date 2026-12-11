@@ -50,3 +50,36 @@ import Testing
         #expect(!RepoScanner.findRepos(in: root).contains(root + "/app/random"))
     }
 }
+
+extension SubmoduleTests {
+    @Test func treeNestsSubmodules() {
+        let r = "/r"
+        let t = RepoTree.build(root: r, repos: ["/r/app", "/r/app/libs/core", "/r/app/ui", "/r/app/ui/widgets"]) {
+            ($0 as NSString).lastPathComponent
+        }
+        let app = t.children[0]
+        #expect(app.path == "/r/app" && app.isRepo)
+        #expect(app.children.map(\.path) == ["/r/app/libs", "/r/app/ui"])
+        #expect(!app.children[0].isRepo && app.children[0].children.map(\.path) == ["/r/app/libs/core"])
+        #expect(app.children[1].isRepo && app.children[1].children.map(\.path) == ["/r/app/ui/widgets"])
+    }
+
+    @Test func submoduleEventReachesAllContainingRepos() {
+        let repos = ["/r/app", "/r/app/ui", "/r/app/ui/widgets"]
+        #expect(EventRouter.route("/r/app/ui/widgets/x.swift", repos: repos, roots: ["/r"], gitDirOwners: [:])
+                == [.repo("/r/app", gitInternal: false), .repo("/r/app/ui", gitInternal: false), .repo("/r/app/ui/widgets", gitInternal: false)])
+    }
+
+    @Test func gitDirOwnersIncludesModuleDirs() {
+        let (owners, unwatched) = EventRouter.gitDirOwners(
+            commonDirs: ["/r/app": "/r/app/.git", "/r/app/ui": "/r/app/.git/modules/ui"], roots: ["/r"])
+        #expect(owners == ["/r/app/.git/modules/ui": ["/r/app/ui"]] && unwatched.isEmpty)
+    }
+
+    @Test func moduleRefEventReloadsSubmoduleHistory() {
+        let (owners, _) = EventRouter.gitDirOwners(
+            commonDirs: ["/r/app": "/r/app/.git", "/r/app/ui": "/r/app/.git/modules/ui"], roots: ["/r"])
+        #expect(EventRouter.route("/r/app/.git/modules/ui/refs/heads/main", repos: ["/r/app", "/r/app/ui"], roots: ["/r"], gitDirOwners: owners)
+                == [.repo("/r/app/ui", gitInternal: true), .repo("/r/app", gitInternal: false)])
+    }
+}
