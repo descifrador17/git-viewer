@@ -26,7 +26,8 @@ final class RepoModel {
     // History
     var currentBranchOnly = false
     var showRemoteBranches = true
-    private var refScope: String?            // set when jumping to a commit beyond the paging cap
+    private var refScope: String?            // a jump from Branches shows that commit's history
+    private(set) var jumpedRef: String?      // its name, for the "Showing history of …" note
     private(set) var commits: [Commit] = []
     private(set) var graph: [GraphRow] = []
     private(set) var historyLoaded = false
@@ -122,6 +123,7 @@ final class RepoModel {
     /// Toggles changed: drop any jump scope and start over.
     func scopeChanged() async {
         refScope = nil
+        jumpedRef = nil
         await resetHistory()
     }
 
@@ -144,16 +146,16 @@ final class RepoModel {
         if let sel = selectedCommit, !commits.contains(where: { $0.id == sel }) { selectedCommit = nil }
     }
 
-    func loadMoreHistory(limit: Int = 500) async {
+    func loadMoreHistory() async {
         guard !loadingMore, !historyDone else { return }
         loadingMore = true
         let gen = historyGen
-        let page = (try? await reader.history(scope: scope, skip: commits.count, limit: limit)) ?? []
+        let page = (try? await reader.history(scope: scope, skip: commits.count)) ?? []
         guard gen == historyGen else { return }   // a reset started its own load meanwhile
         loadingMore = false
         commits += page
         graph += layout.append(page)
-        if page.count < limit { historyDone = true }
+        if page.count < 500 { historyDone = true }
     }
 
     /// Rows to show (commit + its graph row), after the filter.
@@ -195,18 +197,14 @@ final class RepoModel {
         await showDiff(.commit(sha: c.id, parent: c.parents.first, path: f.path, orig: f.origPath), in: .history)
     }
 
-    /// Selects a commit in History, paging up to 5,000 commits to find it, else showing that commit's history alone.
-    func selectCommit(_ sha: String) async {
+    /// Jump from Branches: show that ref's history, so its commit is the first row. (SwiftUI's Table can't be
+    /// scrolled to a row programmatically, so selecting it deep in the all-branches list would leave it off screen.)
+    func show(ref: RefInfo) async {
         historyFilter = ""
-        if !historyLoaded { await resetHistory() }
-        if !commits.contains(where: { $0.id == sha }) && commits.count < 5_000 {
-            await loadMoreHistory(limit: 5_000 - commits.count)   // one git call and one table update, not ten
-        }
-        if !commits.contains(where: { $0.id == sha }) {
-            refScope = sha
-            await resetHistory()
-        }
-        selectedCommit = sha
+        refScope = ref.target
+        jumpedRef = ref.name
+        await resetHistory()
+        selectedCommit = ref.target
         await loadSelectedCommit()
     }
 

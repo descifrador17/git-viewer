@@ -72,6 +72,6 @@ struct BranchesView: View {
     private func show(_ id: RefInfo.ID?) {
         guard let ref = model.refs.first(where: { $0.id == id }) else { return }
         model.tab = .history
-        Task { await model.selectCommit(ref.target) }
+        Task { await model.show(ref: ref) }
     }
 }

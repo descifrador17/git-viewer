@@ -41,8 +41,13 @@ struct HistoryView: View {
 
     private var filterBar: some View {
         HStack(spacing: 14) {
-            Toggle("Current branch only", isOn: $model.currentBranchOnly)
-            Toggle("Show remote branches", isOn: $model.showRemoteBranches).disabled(model.currentBranchOnly)
+            if let ref = model.jumpedRef {
+                Label("Showing history of \(ref)", systemImage: "arrow.triangle.branch").foregroundStyle(.secondary)
+                Button("Show All Branches") { Task { await model.scopeChanged() } }
+            } else {
+                Toggle("Current branch only", isOn: $model.currentBranchOnly)
+                Toggle("Show remote branches", isOn: $model.showRemoteBranches).disabled(model.currentBranchOnly)
+            }
             Spacer()
             TextField("Filter by message, author or commit", text: $model.historyFilter)
                 .textFieldStyle(.roundedBorder)
@@ -64,7 +69,6 @@ private struct CommitTable: View {
         let graphWidth = min(max(CGFloat(lanes) * GraphCell.laneWidth + 24, 44), 220)   // + cell padding
         let lastIDs = Set(rows.suffix(50).map(\.id))
 
-        ScrollViewReader { proxy in
         Table(rows, selection: $model.selectedCommit) {
             TableColumn("Graph") { r in
                 GraphCell(row: r.graph, isMerge: r.commit.parents.count > 1)
@@ -107,8 +111,6 @@ private struct CommitTable: View {
             if model.historyLoaded && model.commits.isEmpty {
                 ContentUnavailableView("No Commits Yet", systemImage: "clock")
             }
-        }
-        .onChange(of: model.selectedCommit) { if let id = model.selectedCommit { proxy.scrollTo(id, anchor: .center) } }
         }
     }
 }

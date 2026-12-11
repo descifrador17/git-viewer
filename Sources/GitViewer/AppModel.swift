@@ -50,7 +50,7 @@ final class AppModel {
     private var repoLists: [String: [String]] = [:]   // root → repos
     private var watcher: FileWatcher?
     private var watchedPaths: [String] = []
-    private var externalGitDirs: [String: [String]] = [:]   // worktree common dir outside roots → repos
+    private var gitDirOwners: [String: [String]] = [:]   // shared or outside-root git dir → repos using it
     private var lastRefresh: [String: ContinuousClock.Instant] = [:]
     private var pendingRefresh: [String: Bool] = [:]        // repo → git internals changed (OR'd)
     private var pendingRescan: Set<String> = []
@@ -245,12 +245,9 @@ final class AppModel {
     /// One FSEvents stream over the roots plus worktree git dirs that live outside them.
     private func updateWatcher() {
         let rootPaths = roots.map(\.path)
-        var external: [String: [String]] = [:]
-        for (repo, s) in summaries where !rootPaths.contains(where: { s.gitCommonDir == $0 || s.gitCommonDir.hasPrefix($0 + "/") }) {
-            external[s.gitCommonDir, default: []].append(repo)
-        }
-        externalGitDirs = external
-        let paths = (rootPaths + external.keys).sorted()
+        let (owners, unwatched) = EventRouter.gitDirOwners(commonDirs: summaries.mapValues(\.gitCommonDir), roots: rootPaths)
+        gitDirOwners = owners
+        let paths = (rootPaths + unwatched).sorted()
         guard paths != watchedPaths else { return }
         watchedPaths = paths
         watcher?.stop()
@@ -270,7 +267,7 @@ final class AppModel {
         let repos = Array(repoSet), rootPaths = roots.map(\.path)
         var actions = Set<WatchAction>()
         for e in events {
-            actions.formUnion(EventRouter.route(e.path, repos: repos, roots: rootPaths, externalGitDirs: externalGitDirs))
+            actions.formUnion(EventRouter.route(e.path, repos: repos, roots: rootPaths, gitDirOwners: gitDirOwners))
         }
         for a in actions {
             switch a {
