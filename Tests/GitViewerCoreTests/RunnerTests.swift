@@ -1,0 +1,35 @@
+import Foundation
+import Testing
+@testable import GitViewerCore
+
+@Suite struct RunnerTests {
+    @Test func rejectsWrites() {
+        for a in [["commit", "-m", "x"], ["fetch"], ["checkout", "main"], ["stash"], ["stash", "pop"],
+                  ["worktree", "add", "x"], ["diff", "--output=/tmp/x"], ["-c", "a=b", "status"], []] {
+            #expect(throws: GitError.self) { try GitRunner.validate(a) }
+        }
+    }
+
+    @Test func allowsReads() throws {
+        for a in [["status"], ["log", "-1"], ["stash", "list"], ["stash", "show", "stash@{0}"], ["worktree", "list"], ["diff", "--cached"]] {
+            try GitRunner.validate(a)
+        }
+    }
+
+    @Test func runsInRepo() async throws {
+        let f = try Fixture(); try f.git("init")
+        let r = try await GitRunner().run(["status", "--porcelain=v2", "--branch"], in: f.path)
+        #expect(r.text.contains("# branch.head main"))
+    }
+
+    @Test func failureCarriesStderr() async throws {
+        let f = try Fixture()   // not a repo
+        await #expect(throws: GitError.self) { try await GitRunner().run(["log"], in: f.path) }
+    }
+
+    @Test func okStatusesAccepted() async throws {
+        let f = try Fixture(); try f.write("a.txt", "x\n")
+        let r = try await GitRunner().run(["diff", "--no-index", "--", "/dev/null", "a.txt"], in: f.path, okStatuses: [0, 1])
+        #expect(r.status == 1 && r.text.contains("+x"))
+    }
+}
