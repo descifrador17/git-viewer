@@ -1,0 +1,38 @@
+import Foundation
+
+/// App-only state. Aliases live here, never on disk next to the repos.
+/// `@unchecked`: UserDefaults is documented thread-safe but not marked Sendable.
+public struct Settings: @unchecked Sendable {
+    let defaults: UserDefaults
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    public var roots: [String] {
+        get { defaults.stringArray(forKey: "roots") ?? [] }
+        nonmutating set { defaults.set(newValue, forKey: "roots") }
+    }
+
+    public func alias(for path: String) -> String? {
+        (defaults.dictionary(forKey: "aliases") as? [String: String])?[path]
+    }
+
+    /// Empty or whitespace-only clears the alias.
+    public func setAlias(_ alias: String?, for path: String) {
+        var all = defaults.dictionary(forKey: "aliases") as? [String: String] ?? [:]
+        let trimmed = alias?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        all[path] = trimmed.isEmpty ? nil : trimmed
+        defaults.set(all, forKey: "aliases")
+    }
+
+    public var expanded: Set<String> {
+        get { Set(defaults.stringArray(forKey: "expanded") ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: "expanded") }
+    }
+
+    public var selection: String? {
+        get { defaults.string(forKey: "selection") }
+        nonmutating set { defaults.set(newValue, forKey: "selection") }
+    }
+}
