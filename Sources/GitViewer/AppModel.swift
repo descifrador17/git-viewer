@@ -15,8 +15,6 @@ struct RootState: Identifiable {
     var isScanning = false
     var isMissing = false
     var id: String { path }
-    /// The tree, or an empty folder node while scanning or missing.
-    var node: TreeNode { tree ?? TreeNode(path: path, isRepo: false, children: []) }
 }
 
 /// Sidebar state: roots, their repo trees, per-repo summaries, selection, aliases.

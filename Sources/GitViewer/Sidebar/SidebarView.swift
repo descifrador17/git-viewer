@@ -10,7 +10,13 @@ struct SidebarView: View {
         List(selection: $model.selection) {
             Section("Repositories") {
                 ForEach(model.visibleRoots) { root in
-                    NodeView(node: root.node, isRoot: true)
+                    // A root is a plain row until its scan lands, then becomes a folder. Rendering it as an empty
+                    // folder first made the outline view draw a restored selection twice (rows shifted by one).
+                    if let tree = root.tree {
+                        NodeView(node: tree, isRoot: true)
+                    } else {
+                        SidebarRow(path: root.path, isRepo: false, isRoot: true).tag(root.path)
+                    }
                 }
             }
         }

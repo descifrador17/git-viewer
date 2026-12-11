@@ -5,12 +5,6 @@ public struct TreeNode: Identifiable, Hashable, Sendable {
     public let isRepo: Bool
     public var children: [TreeNode]
     public var id: String { path }
-
-    public init(path: String, isRepo: Bool, children: [TreeNode]) {
-        self.path = path
-        self.isRepo = isRepo
-        self.children = children
-    }
 }
 
 public enum RepoTree {
