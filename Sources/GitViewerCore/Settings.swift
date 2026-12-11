@@ -26,9 +26,10 @@ public struct Settings: @unchecked Sendable {
         defaults.set(all, forKey: "aliases")
     }
 
-    public var expanded: Set<String> {
-        get { Set(defaults.stringArray(forKey: "expanded") ?? []) }
-        nonmutating set { defaults.set(newValue.sorted(), forKey: "expanded") }
+    /// Folders the user collapsed. Stored this way round so newly found folders show open.
+    public var collapsed: Set<String> {
+        get { Set(defaults.stringArray(forKey: "collapsed") ?? []) }
+        nonmutating set { defaults.set(newValue.sorted(), forKey: "collapsed") }
     }
 
     public var selection: String? {

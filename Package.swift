@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     targets: [
         .target(name: "GitViewerCore"),
+        .executableTarget(name: "GitViewer", dependencies: ["GitViewerCore"]),
         .testTarget(name: "GitViewerCoreTests", dependencies: ["GitViewerCore"]),
     ]
 )

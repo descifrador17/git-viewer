@@ -48,7 +48,7 @@ import Testing
         let s = Settings(defaults: try #require(UserDefaults(suiteName: "gv-test-\(UUID())")))
         s.setAlias("Notify work", for: "/r/clone-2"); #expect(s.alias(for: "/r/clone-2") == "Notify work")
         s.setAlias("   ", for: "/r/clone-2"); #expect(s.alias(for: "/r/clone-2") == nil)
-        s.roots = ["/r"]; s.expanded = ["/r"]; #expect(s.roots == ["/r"] && s.expanded == ["/r"])
+        s.roots = ["/r"]; s.collapsed = ["/r"]; #expect(s.roots == ["/r"] && s.collapsed == ["/r"])
         s.selection = "/r/x"; #expect(s.selection == "/r/x")
     }
 }

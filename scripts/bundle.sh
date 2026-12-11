@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Builds build/GitViewer.app from the Swift package.
+# Signs with SIGN_IDENTITY, else the first "Apple Development" identity (stable identity = macOS asks for
+# folder access once, not after every rebuild), else ad-hoc.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+swift build -c release --product GitViewer
+BIN="$(swift build -c release --show-bin-path)/GitViewer"
+APP=build/GitViewer.app
+
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/GitViewer"
+
+cat > "$APP/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>dev.local.gitviewer</string>
+    <key>CFBundleName</key><string>GitViewer</string>
+    <key>CFBundleDisplayName</key><string>GitViewer</string>
+    <key>CFBundleExecutable</key><string>GitViewer</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+</dict>
+</plist>
+PLIST
+
+IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ { print $2; exit }')}"
+codesign --force --deep --sign "${IDENTITY:--}" "$APP"
+echo "Built $APP (signed with ${IDENTITY:-ad-hoc})"
